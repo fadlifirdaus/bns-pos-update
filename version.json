@@ -1,0 +1,16 @@
+{
+  "pos": {
+    "version": "3.0.0.3",
+    "url_32": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/v3.0.0.3/Bumi.Nyiur.Swalayan.BNS.UDAYA.POS.32Bit-3.0.0.3.exe",
+    "url_64": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/v3.0.0.3/Bumi.Nyiur.Swalayan.BNS.UDAYA.POS.64Bit-3.0.0.3.exe",
+    "sha256_32": "E07E87904D6107FBFFF37F0671082765412BE38128BD6A3DE6A75E03DAF30D6C",
+    "sha256_64": "A2B6FB3DB490F1603F045627FED3A3D1E71867CF81B30F0E3C83FDAB0979F865"
+  },
+  "admin": {
+    "version": "3.0.0.1",
+    "url_32": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/admin-v3.0.0.1/Bumi.Nyiur.Swalayan.BNS.UDAYA.POS.Admin.32Bit-3.0.0.3.exe",
+    "url_64": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/admin-v3.0.0.1/Bumi.Nyiur.Swalayan.BNS.UDAYA.POS.Admin.64Bit-3.0.0.3.exe",
+    "sha256_32": "29CB15BDC46619CC4FD37BE0849E467B3829417B5286236B4051FCBE6400DFF2",
+    "sha256_64": "CB14C6933C7D74278728729023C8DE74778CA56C2F6EB7DB74B2C6F43A1D775F"
+  }
+}
