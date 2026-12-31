@@ -17,17 +17,17 @@
     "updater": {
       "version": "1.1.0",
       "url": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v1.1.0/pos-updater.zip",
-      "sha256": ""
+      "sha256": "D567DDFB13464251F70F51B5DB7BF5FB82788E0F4BD4EA8E6331233FA719A164"
     },
     "setup": {
       "version": "1.1.0",
       "url": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v1.1.0/udaya-setup.zip",
-      "sha256": ""
+      "sha256": "9F64C544800BFB3EE3FDF27F64A3EE85B8066113A5F17FEFA55C23DAF35ABE8C"
     },
     "import": {
       "version": "1.1.0",
       "url": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v1.1.0/udaya-import.zip",
-      "sha256": ""
+      "sha256": "5662ED72167F1693EDE28938B2442ABCA83CEFAC7B5FF99147AD801A7D812EF4"
     }
   },
   "xampp": {
@@ -35,6 +35,6 @@
     "url_32": "",
     "url_64": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/xampp-v8.6.1/xampp-windows-x64-8.6.1-0-VS18-installer.zip",
     "sha256_32": "",
-    "sha256_64": ""
+    "sha256_64": "0E42A4194B0F797E2851FEF3C40CF6A7495635A03B86F25CC6D1175183C5D9C5"
   }
 }
