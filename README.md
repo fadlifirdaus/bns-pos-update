@@ -9,12 +9,25 @@ Repository manifest (`version.json`) dan script packaging/rilis GitHub Releases 
 
 ### Linux
 ```bash
-./update-hashes.sh && ./upload-release.sh && git add version.json && git commit -m "chore: update version manifest" && git push
+# Mode interaktif (pilih target release: 1=POS, 2=Admin, 3=Tools, 4=XAMPP, A=Semua)
+./update-hashes.sh && ./upload-release.sh
+
+# Atau langsung tentukan target (mis. tools saja, atau pos,admin)
+./upload-release.sh tools
+./upload-release.sh pos,admin
+
+git add version.json && git commit -m "chore: update version manifest" && git push
 ```
 
 ### Windows (PowerShell)
 ```powershell
 .\update-hashes.ps1
+# Mode interaktif (tampilkan jumlah file, ukuran MB, & peringatan jika ada XAMPP)
 .\upload-release.ps1
+
+# Atau langsung tentukan target (mis. tools saja, atau pos,admin)
+.\upload-release.ps1 -Target tools
+.\upload-release.ps1 -Target pos,admin
+
 git add version.json && git commit -m "chore: update version manifest" && git push
 ```
