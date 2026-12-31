@@ -86,7 +86,63 @@ create_encrypted_zip() {
 
 updated=false
 
-# 1. Installer POS & Admin (folder exe/)
+process_tool_file() {
+    local file="$1"
+    local name name_lower tools_ver hash zip_name url
+    name="$(basename "$file")"
+    name_lower="${name,,}"
+    tools_ver="$(jq -r '.tools.updater.version // "1.1.0"' "$JSON_PATH")"
+    hash="$(get_direct_exe_hash "$file")"
+    zip_name="$(create_encrypted_zip "$file")"
+    url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v${tools_ver}/${zip_name}"
+
+    case "$name_lower" in
+        pos-updater.exe)
+            jq --arg h "$hash" --arg u "$url" '.tools.updater.sha256 = $h | .tools.updater.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+            updated=true
+            ;;
+        udaya-setup.exe)
+            jq --arg h "$hash" --arg u "$url" '.tools.setup.sha256 = $h | .tools.setup.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+            updated=true
+            ;;
+        udaya-import.exe)
+            jq --arg h "$hash" --arg u "$url" '.tools.import.sha256 = $h | .tools.import.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+            updated=true
+            ;;
+        *)
+            echo "[SKIP] Tool tidak dikenal: $name"
+            ;;
+    esac
+}
+
+process_xampp_file() {
+    local file="$1"
+    local name name_lower xampp_ver is_64 is_32 hash zip_name url
+    name="$(basename "$file")"
+    name_lower="${name,,}"
+    is_64=false; is_32=false
+    [[ "$name_lower" == *"x64"* || "$name_lower" == *"64bit"* || "$name_lower" == *"-64-"* ]] && is_64=true
+    [[ "$name_lower" == *"x86"* || "$name_lower" == *"32bit"* || "$name_lower" == *"-32-"* ]] && is_32=true
+
+    if [[ "$is_64" == false && "$is_32" == false ]]; then
+        echo "[SKIP] Tidak bisa mendeteksi arsitektur (x64/x86) XAMPP dari nama file: $name"
+        return
+    fi
+
+    xampp_ver="$(jq -r '.xampp.version // "8.6.1"' "$JSON_PATH")"
+    hash="$(get_direct_exe_hash "$file")"
+    zip_name="$(create_encrypted_zip "$file")"
+    url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/xampp-v${xampp_ver}/${zip_name}"
+
+    if [[ "$is_64" == true ]]; then
+        jq --arg h "$hash" --arg u "$url" '.xampp.sha256_64 = $h | .xampp.url_64 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+    else
+        jq --arg h "$hash" --arg u "$url" '.xampp.sha256_32 = $h | .xampp.url_32 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+    fi
+    updated=true
+}
+
+# 1. Folder exe/ (POS, Admin, atau sekaligus tools & XAMPP)
 if [[ -d "$EXE_DIR" ]]; then
     shopt -s nullglob nocaseglob
     installers=("$EXE_DIR"/*.exe)
@@ -95,6 +151,15 @@ if [[ -d "$EXE_DIR" ]]; then
     for file in "${installers[@]}"; do
         name="$(basename "$file")"
         name_lower="${name,,}"
+
+        if [[ "$name_lower" == "pos-updater.exe" || "$name_lower" == "udaya-setup.exe" || "$name_lower" == "udaya-import.exe" ]]; then
+            process_tool_file "$file"
+            continue
+        fi
+        if [[ "$name_lower" == *"xampp"* ]]; then
+            process_xampp_file "$file"
+            continue
+        fi
 
         is_admin=false; is_32=false; is_64=false
         [[ "$name_lower" == *"admin"* ]] && is_admin=true
@@ -135,31 +200,8 @@ if [[ -d "$TOOLS_DIR" ]]; then
     tool_files=("$TOOLS_DIR"/*.exe)
     shopt -u nullglob nocaseglob
 
-    tools_ver="$(jq -r '.tools.updater.version // "1.1.0"' "$JSON_PATH")"
     for file in "${tool_files[@]}"; do
-        name="$(basename "$file")"
-        name_lower="${name,,}"
-        hash="$(get_direct_exe_hash "$file")"
-        zip_name="$(create_encrypted_zip "$file")"
-        url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v${tools_ver}/${zip_name}"
-
-        case "$name_lower" in
-            pos-updater.exe)
-                jq --arg h "$hash" --arg u "$url" '.tools.updater.sha256 = $h | .tools.updater.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-                updated=true
-                ;;
-            udaya-setup.exe)
-                jq --arg h "$hash" --arg u "$url" '.tools.setup.sha256 = $h | .tools.setup.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-                updated=true
-                ;;
-            udaya-import.exe)
-                jq --arg h "$hash" --arg u "$url" '.tools.import.sha256 = $h | .tools.import.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-                updated=true
-                ;;
-            *)
-                echo "[SKIP] Tool tidak dikenal di folder tools/: $name"
-                ;;
-        esac
+        process_tool_file "$file"
     done
 fi
 
@@ -169,29 +211,8 @@ if [[ -d "$XAMPP_DIR" ]]; then
     xampp_files=("$XAMPP_DIR"/*.exe)
     shopt -u nullglob nocaseglob
 
-    xampp_ver="$(jq -r '.xampp.version // "8.6.1"' "$JSON_PATH")"
     for file in "${xampp_files[@]}"; do
-        name="$(basename "$file")"
-        name_lower="${name,,}"
-        is_64=false; is_32=false
-        [[ "$name_lower" == *"x64"* || "$name_lower" == *"64bit"* || "$name_lower" == *"-64-"* ]] && is_64=true
-        [[ "$name_lower" == *"x86"* || "$name_lower" == *"32bit"* || "$name_lower" == *"-32-"* ]] && is_32=true
-
-        if [[ "$is_64" == false && "$is_32" == false ]]; then
-            echo "[SKIP] Tidak bisa mendeteksi arsitektur (x64/x86) XAMPP dari nama file: $name"
-            continue
-        fi
-
-        hash="$(get_direct_exe_hash "$file")"
-        zip_name="$(create_encrypted_zip "$file")"
-        url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/xampp-v${xampp_ver}/${zip_name}"
-
-        if [[ "$is_64" == true ]]; then
-            jq --arg h "$hash" --arg u "$url" '.xampp.sha256_64 = $h | .xampp.url_64 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-        else
-            jq --arg h "$hash" --arg u "$url" '.xampp.sha256_32 = $h | .xampp.url_32 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-        fi
-        updated=true
+        process_xampp_file "$file"
     done
 fi
 

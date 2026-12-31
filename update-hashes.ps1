@@ -93,14 +93,83 @@ function New-EncryptedZip {
     return $safeName
 }
 
-try {
-    $updated = $false
+function Process-ToolFile {
+    param ([System.IO.FileInfo]$File)
+    $toolsVer = $manifest.tools.updater.version
+    if ([string]::IsNullOrWhiteSpace($toolsVer)) { $toolsVer = "1.1.0" }
+    $nameLower = $File.Name.ToLower()
+    $hash = Get-DirectExeHash -ExePath $File.FullName
+    $zipName = New-EncryptedZip -InstallerPath $File.FullName -OutDir $ZipDir -Password $ArchivePassword
+    $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v$toolsVer/$zipName"
 
-    # 1. Installer POS & Admin (folder exe/)
+    switch ($nameLower) {
+        "pos-updater.exe" {
+            $manifest.tools.updater.sha256 = $hash
+            $manifest.tools.updater.url    = $url
+            $script:updated = $true
+        }
+        "udaya-setup.exe" {
+            $manifest.tools.setup.sha256 = $hash
+            $manifest.tools.setup.url    = $url
+            $script:updated = $true
+        }
+        "udaya-import.exe" {
+            $manifest.tools.import.sha256 = $hash
+            $manifest.tools.import.url    = $url
+            $script:updated = $true
+        }
+        default {
+            Write-Host "[SKIP] Tool tidak dikenal: $($File.Name)" -ForegroundColor Yellow
+        }
+    }
+}
+
+function Process-XamppFile {
+    param ([System.IO.FileInfo]$File)
+    $nameLower = $File.Name.ToLower()
+    $is64 = ($nameLower -match "x64|64bit|-64-")
+    $is32 = ($nameLower -match "x86|32bit|-32-")
+
+    if (-not ($is64 -or $is32)) {
+        Write-Host "[SKIP] Tidak bisa mendeteksi arsitektur (x64/x86) XAMPP dari nama file: $($File.Name)" -ForegroundColor Yellow
+        return
+    }
+
+    $xamppVer = $manifest.xampp.version
+    if ([string]::IsNullOrWhiteSpace($xamppVer)) { $xamppVer = "8.6.1" }
+    $hash = Get-DirectExeHash -ExePath $File.FullName
+    $zipName = New-EncryptedZip -InstallerPath $File.FullName -OutDir $ZipDir -Password $ArchivePassword
+    $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/xampp-v$xamppVer/$zipName"
+
+    if ($is64) {
+        $manifest.xampp.sha256_64 = $hash
+        $manifest.xampp.url_64    = $url
+    } else {
+        $manifest.xampp.sha256_32 = $hash
+        $manifest.xampp.url_32    = $url
+    }
+    $script:updated = $true
+}
+
+try {
+    $script:updated = $false
+
+    # 1. Folder exe/ (POS, Admin, atau sekaligus tools & XAMPP)
     if (Test-Path $ExeDir) {
         $installers = Get-ChildItem -Path $ExeDir -Filter "*.exe" -File
         foreach ($file in $installers) {
-            $name    = $file.Name
+            $name      = $file.Name
+            $nameLower = $name.ToLower()
+
+            if ($nameLower -in @("pos-updater.exe", "udaya-setup.exe", "udaya-import.exe")) {
+                Process-ToolFile -File $file
+                continue
+            }
+            if ($nameLower -match "xampp") {
+                Process-XamppFile -File $file
+                continue
+            }
+
             $isAdmin = $name -match "Admin"
             $is32    = $name -match "32Bit"
             $is64    = $name -match "64Bit"
@@ -119,75 +188,27 @@ try {
             }
 
             New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword | Out-Null
-            $updated = $true
+            $script:updated = $true
         }
     }
 
     # 2. Tools (folder tools/)
     if (Test-Path $ToolsDir) {
-        $toolsVer = $manifest.tools.updater.version
-        if ([string]::IsNullOrWhiteSpace($toolsVer)) { $toolsVer = "1.1.0" }
         $toolFiles = Get-ChildItem -Path $ToolsDir -Filter "*.exe" -File
         foreach ($file in $toolFiles) {
-            $nameLower = $file.Name.ToLower()
-            $hash = Get-DirectExeHash -ExePath $file.FullName
-            $zipName = New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword
-            $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v$toolsVer/$zipName"
-
-            switch ($nameLower) {
-                "pos-updater.exe" {
-                    $manifest.tools.updater.sha256 = $hash
-                    $manifest.tools.updater.url    = $url
-                    $updated = $true
-                }
-                "udaya-setup.exe" {
-                    $manifest.tools.setup.sha256 = $hash
-                    $manifest.tools.setup.url    = $url
-                    $updated = $true
-                }
-                "udaya-import.exe" {
-                    $manifest.tools.import.sha256 = $hash
-                    $manifest.tools.import.url    = $url
-                    $updated = $true
-                }
-                default {
-                    Write-Host "[SKIP] Tool tidak dikenal di folder tools\: $($file.Name)" -ForegroundColor Yellow
-                }
-            }
+            Process-ToolFile -File $file
         }
     }
 
     # 3. XAMPP installer (folder xampp/)
     if (Test-Path $XamppDir) {
-        $xamppVer = $manifest.xampp.version
-        if ([string]::IsNullOrWhiteSpace($xamppVer)) { $xamppVer = "8.6.1" }
         $xamppFiles = Get-ChildItem -Path $XamppDir -Filter "*.exe" -File
         foreach ($file in $xamppFiles) {
-            $nameLower = $file.Name.ToLower()
-            $is64 = ($nameLower -match "x64|64bit|-64-")
-            $is32 = ($nameLower -match "x86|32bit|-32-")
-
-            if (-not ($is64 -or $is32)) {
-                Write-Host "[SKIP] Tidak bisa mendeteksi arsitektur (x64/x86) XAMPP dari nama file: $($file.Name)" -ForegroundColor Yellow
-                continue
-            }
-
-            $hash = Get-DirectExeHash -ExePath $file.FullName
-            $zipName = New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword
-            $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/xampp-v$xamppVer/$zipName"
-
-            if ($is64) {
-                $manifest.xampp.sha256_64 = $hash
-                $manifest.xampp.url_64    = $url
-            } else {
-                $manifest.xampp.sha256_32 = $hash
-                $manifest.xampp.url_32    = $url
-            }
-            $updated = $true
+            Process-XamppFile -File $file
         }
     }
 
-    if ($updated) {
+    if ($script:updated) {
         $jsonOutput = $manifest | ConvertTo-Json -Depth 6
         [System.IO.File]::WriteAllText($JsonPath, $jsonOutput + "`n", [System.Text.UTF8Encoding]::new($false))
         Write-Host "`n[SUKSES] version.json diperbarui & semua ZIP ber-password siap di folder 'zip\'!" -ForegroundColor Green
