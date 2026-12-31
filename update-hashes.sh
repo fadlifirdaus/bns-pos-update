@@ -171,25 +171,29 @@ if [[ -d "$EXE_DIR" ]]; then
             continue
         fi
 
+        zip_name="$(create_encrypted_zip "$file")"
         if [[ "$is_admin" == true ]]; then
+            admin_ver="$(jq -r '.admin.version' "$JSON_PATH")"
+            url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/admin-v${admin_ver}/${zip_name}"
             if [[ "$is_32" == true ]]; then
                 hash="$(get_extracted_exe_hash "$file" "BNSUDAYAPOSAdmin.exe" "admin_32")"
-                jq --arg h "$hash" '.admin.sha256_32 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+                jq --arg h "$hash" --arg u "$url" '.admin.sha256_32 = $h | .admin.url_32 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
             else
                 hash="$(get_extracted_exe_hash "$file" "BNSUDAYAPOSAdmin.exe" "admin_64")"
-                jq --arg h "$hash" '.admin.sha256_64 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+                jq --arg h "$hash" --arg u "$url" '.admin.sha256_64 = $h | .admin.url_64 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
             fi
         else
+            pos_ver="$(jq -r '.pos.version' "$JSON_PATH")"
+            url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/v${pos_ver}/${zip_name}"
             if [[ "$is_32" == true ]]; then
                 hash="$(get_extracted_exe_hash "$file" "BNSUDAYA.exe" "pos_32")"
-                jq --arg h "$hash" '.pos.sha256_32 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+                jq --arg h "$hash" --arg u "$url" '.pos.sha256_32 = $h | .pos.url_32 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
             else
                 hash="$(get_extracted_exe_hash "$file" "BNSUDAYA.exe" "pos_64")"
-                jq --arg h "$hash" '.pos.sha256_64 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+                jq --arg h "$hash" --arg u "$url" '.pos.sha256_64 = $h | .pos.url_64 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
             fi
         fi
 
-        create_encrypted_zip "$file" >/dev/null
         updated=true
     done
 fi

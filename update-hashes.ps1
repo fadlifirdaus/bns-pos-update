@@ -179,15 +179,31 @@ try {
                 continue
             }
 
+            $zipName = New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword
             if ($isAdmin) {
+                $adminVer = $manifest.admin.version
+                $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/admin-v$adminVer/$zipName"
                 $hash = Get-ExtractedExeHash -InstallerPath $file.FullName -TargetExeName "BNSUDAYAPOSAdmin.exe" -SubFolder "admin_$(if($is32){'32'}else{'64'})"
-                if ($is32) { $manifest.admin.sha256_32 = $hash } else { $manifest.admin.sha256_64 = $hash }
+                if ($is32) {
+                    $manifest.admin.sha256_32 = $hash
+                    $manifest.admin.url_32    = $url
+                } else {
+                    $manifest.admin.sha256_64 = $hash
+                    $manifest.admin.url_64    = $url
+                }
             } else {
+                $posVer = $manifest.pos.version
+                $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/v$posVer/$zipName"
                 $hash = Get-ExtractedExeHash -InstallerPath $file.FullName -TargetExeName "BNSUDAYA.exe" -SubFolder "pos_$(if($is32){'32'}else{'64'})"
-                if ($is32) { $manifest.pos.sha256_32 = $hash } else { $manifest.pos.sha256_64 = $hash }
+                if ($is32) {
+                    $manifest.pos.sha256_32 = $hash
+                    $manifest.pos.url_32    = $url
+                } else {
+                    $manifest.pos.sha256_64 = $hash
+                    $manifest.pos.url_64    = $url
+                }
             }
 
-            New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword | Out-Null
             $script:updated = $true
         }
     }
