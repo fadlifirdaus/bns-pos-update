@@ -3,6 +3,8 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXE_DIR="$REPO_ROOT/exe"
+TOOLS_DIR="$REPO_ROOT/tools"
+XAMPP_DIR="$REPO_ROOT/xampp"
 ZIP_DIR="$REPO_ROOT/zip"
 ENV_PATH="$REPO_ROOT/.env"
 JSON_PATH="$REPO_ROOT/version.json"
@@ -25,17 +27,22 @@ if [[ ! -f "$ENV_PATH" ]]; then
     exit 1
 fi
 
-# Baca ARCHIVE_PASSWORD dari .env
 ARCHIVE_PASSWORD="$(grep -E '^ARCHIVE_PASSWORD=' "$ENV_PATH" | head -n 1 | cut -d '=' -f2- | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^["'\'']//' -e 's/["'\'']$//')"
 if [[ -z "$ARCHIVE_PASSWORD" ]]; then
     echo "[ERROR] ARCHIVE_PASSWORD kosong atau tidak ditemukan di dalam .env" >&2
     exit 1
 fi
 
-[[ ! -d "$EXE_DIR" ]] && { echo "[ERROR] Folder 'exe' tidak ditemukan: $EXE_DIR" >&2; exit 1; }
 [[ ! -f "$JSON_PATH" ]] && { echo "[ERROR] File 'version.json' tidak ditemukan: $JSON_PATH" >&2; exit 1; }
-
 mkdir -p "$ZIP_DIR"
+
+get_direct_exe_hash() {
+    local exe_path="$1"
+    local hash
+    hash="$(sha256sum "$exe_path" | awk '{print toupper($1)}')"
+    echo "  -> $(basename "$exe_path") : $hash" >&2
+    echo "$hash"
+}
 
 get_extracted_exe_hash() {
     local installer_path="$1"
@@ -74,56 +81,123 @@ create_encrypted_zip() {
     echo "[ZIP] Membuat $safe_name (AES-256)..." >&2
     7z a -tzip -mem=AES256 "-p$ARCHIVE_PASSWORD" "$zip_path" "$installer_path" >/dev/null
     echo "  -> Tersimpan di: zip/$safe_name" >&2
+    echo "$safe_name"
 }
-
-shopt -s nullglob nocaseglob
-installers=("$EXE_DIR"/*.exe)
-shopt -u nullglob nocaseglob
-
-if [[ ${#installers[@]} -eq 0 ]]; then
-    echo "[WARN] Tidak ada file .exe di dalam folder '$EXE_DIR'."
-    exit 0
-fi
 
 updated=false
 
-for file in "${installers[@]}"; do
-    name="$(basename "$file")"
-    name_lower="${name,,}"
+# 1. Installer POS & Admin (folder exe/)
+if [[ -d "$EXE_DIR" ]]; then
+    shopt -s nullglob nocaseglob
+    installers=("$EXE_DIR"/*.exe)
+    shopt -u nullglob nocaseglob
 
-    is_admin=false; is_32=false; is_64=false
-    [[ "$name_lower" == *"admin"* ]] && is_admin=true
-    [[ "$name_lower" == *"32bit"* ]] && is_32=true
-    [[ "$name_lower" == *"64bit"* ]] && is_64=true
+    for file in "${installers[@]}"; do
+        name="$(basename "$file")"
+        name_lower="${name,,}"
 
-    if [[ "$is_32" == false && "$is_64" == false ]]; then
-        echo "[SKIP] Tidak bisa mendeteksi 32Bit/64Bit dari nama file: $name"
-        continue
-    fi
+        is_admin=false; is_32=false; is_64=false
+        [[ "$name_lower" == *"admin"* ]] && is_admin=true
+        [[ "$name_lower" == *"32bit"* ]] && is_32=true
+        [[ "$name_lower" == *"64bit"* ]] && is_64=true
 
-    if [[ "$is_admin" == true ]]; then
-        if [[ "$is_32" == true ]]; then
-            hash="$(get_extracted_exe_hash "$file" "BNSUDAYAPOSAdmin.exe" "admin_32")"
-            jq --arg h "$hash" '.admin.sha256_32 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-        else
-            hash="$(get_extracted_exe_hash "$file" "BNSUDAYAPOSAdmin.exe" "admin_64")"
-            jq --arg h "$hash" '.admin.sha256_64 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+        if [[ "$is_32" == false && "$is_64" == false ]]; then
+            echo "[SKIP] Tidak bisa mendeteksi 32Bit/64Bit dari nama file: $name"
+            continue
         fi
-    else
-        if [[ "$is_32" == true ]]; then
-            hash="$(get_extracted_exe_hash "$file" "BNSUDAYA.exe" "pos_32")"
-            jq --arg h "$hash" '.pos.sha256_32 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-        else
-            hash="$(get_extracted_exe_hash "$file" "BNSUDAYA.exe" "pos_64")"
-            jq --arg h "$hash" '.pos.sha256_64 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
-        fi
-    fi
 
-    create_encrypted_zip "$file"
-    updated=true
-done
+        if [[ "$is_admin" == true ]]; then
+            if [[ "$is_32" == true ]]; then
+                hash="$(get_extracted_exe_hash "$file" "BNSUDAYAPOSAdmin.exe" "admin_32")"
+                jq --arg h "$hash" '.admin.sha256_32 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+            else
+                hash="$(get_extracted_exe_hash "$file" "BNSUDAYAPOSAdmin.exe" "admin_64")"
+                jq --arg h "$hash" '.admin.sha256_64 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+            fi
+        else
+            if [[ "$is_32" == true ]]; then
+                hash="$(get_extracted_exe_hash "$file" "BNSUDAYA.exe" "pos_32")"
+                jq --arg h "$hash" '.pos.sha256_32 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+            else
+                hash="$(get_extracted_exe_hash "$file" "BNSUDAYA.exe" "pos_64")"
+                jq --arg h "$hash" '.pos.sha256_64 = $h' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+            fi
+        fi
+
+        create_encrypted_zip "$file" >/dev/null
+        updated=true
+    done
+fi
+
+# 2. Tools: pos-updater.exe, udaya-setup.exe, udaya-import.exe (folder tools/)
+if [[ -d "$TOOLS_DIR" ]]; then
+    shopt -s nullglob nocaseglob
+    tool_files=("$TOOLS_DIR"/*.exe)
+    shopt -u nullglob nocaseglob
+
+    tools_ver="$(jq -r '.tools.updater.version // "1.1.0"' "$JSON_PATH")"
+    for file in "${tool_files[@]}"; do
+        name="$(basename "$file")"
+        name_lower="${name,,}"
+        hash="$(get_direct_exe_hash "$file")"
+        zip_name="$(create_encrypted_zip "$file")"
+        url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v${tools_ver}/${zip_name}"
+
+        case "$name_lower" in
+            pos-updater.exe)
+                jq --arg h "$hash" --arg u "$url" '.tools.updater.sha256 = $h | .tools.updater.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+                updated=true
+                ;;
+            udaya-setup.exe)
+                jq --arg h "$hash" --arg u "$url" '.tools.setup.sha256 = $h | .tools.setup.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+                updated=true
+                ;;
+            udaya-import.exe)
+                jq --arg h "$hash" --arg u "$url" '.tools.import.sha256 = $h | .tools.import.url = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+                updated=true
+                ;;
+            *)
+                echo "[SKIP] Tool tidak dikenal di folder tools/: $name"
+                ;;
+        esac
+    done
+fi
+
+# 3. XAMPP installer (folder xampp/)
+if [[ -d "$XAMPP_DIR" ]]; then
+    shopt -s nullglob nocaseglob
+    xampp_files=("$XAMPP_DIR"/*.exe)
+    shopt -u nullglob nocaseglob
+
+    xampp_ver="$(jq -r '.xampp.version // "8.6.1"' "$JSON_PATH")"
+    for file in "${xampp_files[@]}"; do
+        name="$(basename "$file")"
+        name_lower="${name,,}"
+        is_64=false; is_32=false
+        [[ "$name_lower" == *"x64"* || "$name_lower" == *"64bit"* || "$name_lower" == *"-64-"* ]] && is_64=true
+        [[ "$name_lower" == *"x86"* || "$name_lower" == *"32bit"* || "$name_lower" == *"-32-"* ]] && is_32=true
+
+        if [[ "$is_64" == false && "$is_32" == false ]]; then
+            echo "[SKIP] Tidak bisa mendeteksi arsitektur (x64/x86) XAMPP dari nama file: $name"
+            continue
+        fi
+
+        hash="$(get_direct_exe_hash "$file")"
+        zip_name="$(create_encrypted_zip "$file")"
+        url="https://github.com/fadlifirdaus/bns-pos-update/releases/download/xampp-v${xampp_ver}/${zip_name}"
+
+        if [[ "$is_64" == true ]]; then
+            jq --arg h "$hash" --arg u "$url" '.xampp.sha256_64 = $h | .xampp.url_64 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+        else
+            jq --arg h "$hash" --arg u "$url" '.xampp.sha256_32 = $h | .xampp.url_32 = $u' "$JSON_PATH" > "$JSON_PATH.tmp" && mv "$JSON_PATH.tmp" "$JSON_PATH"
+        fi
+        updated=true
+    done
+fi
 
 if [[ "$updated" == true ]]; then
     echo ""
     echo "[SUKSES] version.json diperbarui & semua ZIP ber-password siap di folder 'zip/'!"
+else
+    echo "[WARN] Tidak ada file .exe yang diproses di folder exe/, tools/, atau xampp/."
 fi

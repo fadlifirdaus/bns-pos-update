@@ -1,13 +1,14 @@
 $ErrorActionPreference = "Stop"
 
-$RepoRoot = $PSScriptRoot
-$ExeDir   = Join-Path $RepoRoot "exe"
-$ZipDir   = Join-Path $RepoRoot "zip"
-$EnvPath  = Join-Path $RepoRoot ".env"
-$JsonPath = Join-Path $RepoRoot "version.json"
-$TempRoot = Join-Path $env:TEMP "bns_pos_hash_temp"
+$RepoRoot  = $PSScriptRoot
+$ExeDir    = Join-Path $RepoRoot "exe"
+$ToolsDir  = Join-Path $RepoRoot "tools"
+$XamppDir  = Join-Path $RepoRoot "xampp"
+$ZipDir    = Join-Path $RepoRoot "zip"
+$EnvPath   = Join-Path $RepoRoot ".env"
+$JsonPath  = Join-Path $RepoRoot "version.json"
+$TempRoot  = Join-Path $env:TEMP "bns_pos_hash_temp"
 
-# Baca ARCHIVE_PASSWORD dari .env
 if (-not (Test-Path $EnvPath)) {
     throw "File '.env' tidak ditemukan di: $EnvPath"
 }
@@ -25,7 +26,6 @@ if ([string]::IsNullOrWhiteSpace($ArchivePassword)) {
     throw "ARCHIVE_PASSWORD kosong atau tidak ditemukan di dalam .env"
 }
 
-# Cari 7z.exe
 $7zPath = "7z"
 if (-not (Get-Command $7zPath -ErrorAction SilentlyContinue)) {
     $default7z = "C:\Program Files\7-Zip\7z.exe"
@@ -36,9 +36,7 @@ if (-not (Get-Command $7zPath -ErrorAction SilentlyContinue)) {
     }
 }
 
-if (-not (Test-Path $ExeDir))   { throw "Folder 'exe' tidak ditemukan di: $ExeDir" }
 if (-not (Test-Path $JsonPath)) { throw "File 'version.json' tidak ditemukan di: $JsonPath" }
-
 if (-not (Test-Path $ZipDir)) {
     New-Item -ItemType Directory -Path $ZipDir | Out-Null
 }
@@ -47,6 +45,13 @@ $manifest = Get-Content $JsonPath -Raw | ConvertFrom-Json
 
 if (Test-Path $TempRoot) { Remove-Item $TempRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $TempRoot | Out-Null
+
+function Get-DirectExeHash {
+    param ([string]$ExePath)
+    $hash = (Get-FileHash $ExePath -Algorithm SHA256).Hash
+    Write-Host "  -> $(Split-Path $ExePath -Leaf) : $hash" -ForegroundColor Green
+    return $hash
+}
 
 function Get-ExtractedExeHash {
     param (
@@ -85,43 +90,109 @@ function New-EncryptedZip {
     & $7zPath a -tzip -mem=AES256 "-p$Password" $zipPath $InstallerPath | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Gagal membuat ZIP untuk $InstallerPath" }
     Write-Host "  -> Tersimpan di: zip\$safeName" -ForegroundColor Green
+    return $safeName
 }
 
 try {
-    $installers = Get-ChildItem -Path $ExeDir -Filter "*.exe" -File
-    if ($installers.Count -eq 0) {
-        Write-Host "[WARN] Tidak ada file .exe di dalam folder '$ExeDir'." -ForegroundColor Yellow
-        exit 0
+    $updated = $false
+
+    # 1. Installer POS & Admin (folder exe/)
+    if (Test-Path $ExeDir) {
+        $installers = Get-ChildItem -Path $ExeDir -Filter "*.exe" -File
+        foreach ($file in $installers) {
+            $name    = $file.Name
+            $isAdmin = $name -match "Admin"
+            $is32    = $name -match "32Bit"
+            $is64    = $name -match "64Bit"
+
+            if (-not ($is32 -or $is64)) {
+                Write-Host "[SKIP] Tidak bisa mendeteksi 32Bit/64Bit dari nama file: $name" -ForegroundColor Yellow
+                continue
+            }
+
+            if ($isAdmin) {
+                $hash = Get-ExtractedExeHash -InstallerPath $file.FullName -TargetExeName "BNSUDAYAPOSAdmin.exe" -SubFolder "admin_$(if($is32){'32'}else{'64'})"
+                if ($is32) { $manifest.admin.sha256_32 = $hash } else { $manifest.admin.sha256_64 = $hash }
+            } else {
+                $hash = Get-ExtractedExeHash -InstallerPath $file.FullName -TargetExeName "BNSUDAYA.exe" -SubFolder "pos_$(if($is32){'32'}else{'64'})"
+                if ($is32) { $manifest.pos.sha256_32 = $hash } else { $manifest.pos.sha256_64 = $hash }
+            }
+
+            New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword | Out-Null
+            $updated = $true
+        }
     }
 
-    $updated = $false
-    foreach ($file in $installers) {
-        $name    = $file.Name
-        $isAdmin = $name -match "Admin"
-        $is32    = $name -match "32Bit"
-        $is64    = $name -match "64Bit"
+    # 2. Tools (folder tools/)
+    if (Test-Path $ToolsDir) {
+        $toolsVer = $manifest.tools.updater.version
+        if ([string]::IsNullOrWhiteSpace($toolsVer)) { $toolsVer = "1.1.0" }
+        $toolFiles = Get-ChildItem -Path $ToolsDir -Filter "*.exe" -File
+        foreach ($file in $toolFiles) {
+            $nameLower = $file.Name.ToLower()
+            $hash = Get-DirectExeHash -ExePath $file.FullName
+            $zipName = New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword
+            $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v$toolsVer/$zipName"
 
-        if (-not ($is32 -or $is64)) {
-            Write-Host "[SKIP] Tidak bisa mendeteksi 32Bit/64Bit dari nama file: $name" -ForegroundColor Yellow
-            continue
+            switch ($nameLower) {
+                "pos-updater.exe" {
+                    $manifest.tools.updater.sha256 = $hash
+                    $manifest.tools.updater.url    = $url
+                    $updated = $true
+                }
+                "udaya-setup.exe" {
+                    $manifest.tools.setup.sha256 = $hash
+                    $manifest.tools.setup.url    = $url
+                    $updated = $true
+                }
+                "udaya-import.exe" {
+                    $manifest.tools.import.sha256 = $hash
+                    $manifest.tools.import.url    = $url
+                    $updated = $true
+                }
+                default {
+                    Write-Host "[SKIP] Tool tidak dikenal di folder tools\: $($file.Name)" -ForegroundColor Yellow
+                }
+            }
         }
+    }
 
-        if ($isAdmin) {
-            $hash = Get-ExtractedExeHash -InstallerPath $file.FullName -TargetExeName "BNSUDAYAPOSAdmin.exe" -SubFolder "admin_$(if($is32){'32'}else{'64'})"
-            if ($is32) { $manifest.admin.sha256_32 = $hash } else { $manifest.admin.sha256_64 = $hash }
-        } else {
-            $hash = Get-ExtractedExeHash -InstallerPath $file.FullName -TargetExeName "BNSUDAYA.exe" -SubFolder "pos_$(if($is32){'32'}else{'64'})"
-            if ($is32) { $manifest.pos.sha256_32 = $hash } else { $manifest.pos.sha256_64 = $hash }
+    # 3. XAMPP installer (folder xampp/)
+    if (Test-Path $XamppDir) {
+        $xamppVer = $manifest.xampp.version
+        if ([string]::IsNullOrWhiteSpace($xamppVer)) { $xamppVer = "8.6.1" }
+        $xamppFiles = Get-ChildItem -Path $XamppDir -Filter "*.exe" -File
+        foreach ($file in $xamppFiles) {
+            $nameLower = $file.Name.ToLower()
+            $is64 = ($nameLower -match "x64|64bit|-64-")
+            $is32 = ($nameLower -match "x86|32bit|-32-")
+
+            if (-not ($is64 -or $is32)) {
+                Write-Host "[SKIP] Tidak bisa mendeteksi arsitektur (x64/x86) XAMPP dari nama file: $($file.Name)" -ForegroundColor Yellow
+                continue
+            }
+
+            $hash = Get-DirectExeHash -ExePath $file.FullName
+            $zipName = New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword
+            $url = "https://github.com/fadlifirdaus/bns-pos-update/releases/download/xampp-v$xamppVer/$zipName"
+
+            if ($is64) {
+                $manifest.xampp.sha256_64 = $hash
+                $manifest.xampp.url_64    = $url
+            } else {
+                $manifest.xampp.sha256_32 = $hash
+                $manifest.xampp.url_32    = $url
+            }
+            $updated = $true
         }
-
-        New-EncryptedZip -InstallerPath $file.FullName -OutDir $ZipDir -Password $ArchivePassword
-        $updated = $true
     }
 
     if ($updated) {
-        $jsonOutput = $manifest | ConvertTo-Json -Depth 5
+        $jsonOutput = $manifest | ConvertTo-Json -Depth 6
         [System.IO.File]::WriteAllText($JsonPath, $jsonOutput + "`n", [System.Text.UTF8Encoding]::new($false))
         Write-Host "`n[SUKSES] version.json diperbarui & semua ZIP ber-password siap di folder 'zip\'!" -ForegroundColor Green
+    } else {
+        Write-Host "[WARN] Tidak ada file .exe yang diproses di folder exe\, tools\, atau xampp\." -ForegroundColor Yellow
     }
 }
 finally {
