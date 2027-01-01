@@ -17,7 +17,7 @@
     "updater": {
       "version": "1.1.0",
       "url": "https://github.com/fadlifirdaus/bns-pos-update/releases/download/tools-v1.1.0/pos-updater.zip",
-      "sha256": "D567DDFB13464251F70F51B5DB7BF5FB82788E0F4BD4EA8E6331233FA719A164"
+      "sha256": "D09110D032552CF977FA99321A3BB2EC053662BD1DA4D88777CB6AF32F5FB89C"
     },
     "setup": {
       "version": "1.1.0",
